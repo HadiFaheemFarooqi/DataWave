@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 
 from csv_inspector.core.csv_loader import CSVLoadError, load_csv
 from csv_inspector.core.dataframe_model import DataFrameTableModel
+from csv_inspector.column_statistics_panel import ColumnStatisticsPanel
 from csv_inspector.dataset_info_panel import DatasetInfoPanel
 
 
@@ -39,6 +40,7 @@ class MainWindow(QMainWindow):
         self._current_file: str | None = None
         self._table_model: DataFrameTableModel | None = None
         self._info_panel: DatasetInfoPanel | None = None
+        self._stats_panel: ColumnStatisticsPanel | None = None
 
         self.setWindowTitle("CSV Inspector")
         self.resize(1024, 768)
@@ -48,6 +50,7 @@ class MainWindow(QMainWindow):
         self._setup_central_workspace()
         self._setup_status_bar()
         self._setup_info_panel()
+        self._setup_statistics_panel()
 
     # ------------------------------------------------------------------
     # UI construction
@@ -81,6 +84,7 @@ class MainWindow(QMainWindow):
         view_menu.addAction("&Toolbar", self._toggle_toolbar)
         view_menu.addAction("&Status Bar", self._toggle_status_bar)
         view_menu.addAction("&Dataset Information", self._toggle_info_panel)
+        view_menu.addAction("&Column Statistics", self._toggle_statistics_panel)
 
         # Help menu
         help_menu = menu_bar.addMenu("&Help")
@@ -140,6 +144,11 @@ class MainWindow(QMainWindow):
         self._info_panel = DatasetInfoPanel(self)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._info_panel)
 
+    def _setup_statistics_panel(self) -> None:
+        """Create and dock the Column Statistics panel."""
+        self._stats_panel = ColumnStatisticsPanel(self)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._stats_panel)
+
     # ------------------------------------------------------------------
     # Event handlers
     # ------------------------------------------------------------------
@@ -184,6 +193,9 @@ class MainWindow(QMainWindow):
             # Update the dataset information panel.
             self._info_panel.set_dataset(df, file_path)
 
+            # Update the column statistics panel.
+            self._stats_panel.set_dataset(df)
+
             self.placeholder_label.setText(
                 f"Loaded: {path.name}\n{rows} rows \u00d7 {cols} columns"
             )
@@ -209,6 +221,11 @@ class MainWindow(QMainWindow):
         """Show or hide the Dataset Information panel."""
         if self._info_panel is not None:
             self._info_panel.setVisible(not self._info_panel.isVisible())
+
+    def _toggle_statistics_panel(self) -> None:
+        """Show or hide the Column Statistics panel."""
+        if self._stats_panel is not None:
+            self._stats_panel.setVisible(not self._stats_panel.isVisible())
 
     def _show_about(self) -> None:
         """Display the About dialog."""
