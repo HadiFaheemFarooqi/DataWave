@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 
 from csv_inspector.core.csv_loader import CSVLoadError, load_csv
 from csv_inspector.core.dataframe_model import DataFrameTableModel
+from csv_inspector.dataset_info_panel import DatasetInfoPanel
 
 
 class MainWindow(QMainWindow):
@@ -37,6 +38,7 @@ class MainWindow(QMainWindow):
         self._dataframe = None
         self._current_file: str | None = None
         self._table_model: DataFrameTableModel | None = None
+        self._info_panel: DatasetInfoPanel | None = None
 
         self.setWindowTitle("CSV Inspector")
         self.resize(1024, 768)
@@ -45,6 +47,7 @@ class MainWindow(QMainWindow):
         self._setup_toolbar()
         self._setup_central_workspace()
         self._setup_status_bar()
+        self._setup_info_panel()
 
     # ------------------------------------------------------------------
     # UI construction
@@ -77,6 +80,7 @@ class MainWindow(QMainWindow):
         view_menu = menu_bar.addMenu("&View")
         view_menu.addAction("&Toolbar", self._toggle_toolbar)
         view_menu.addAction("&Status Bar", self._toggle_status_bar)
+        view_menu.addAction("&Dataset Information", self._toggle_info_panel)
 
         # Help menu
         help_menu = menu_bar.addMenu("&Help")
@@ -131,6 +135,11 @@ class MainWindow(QMainWindow):
         self.setStatusBar(self.status_bar)
         self.status_bar.showMessage("Ready")
 
+    def _setup_info_panel(self) -> None:
+        """Create and dock the Dataset Information panel."""
+        self._info_panel = DatasetInfoPanel(self)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._info_panel)
+
     # ------------------------------------------------------------------
     # Event handlers
     # ------------------------------------------------------------------
@@ -172,6 +181,9 @@ class MainWindow(QMainWindow):
             self.placeholder_label.hide()
             self.table_view.show()
 
+            # Update the dataset information panel.
+            self._info_panel.set_dataset(df, file_path)
+
             self.placeholder_label.setText(
                 f"Loaded: {path.name}\n{rows} rows \u00d7 {cols} columns"
             )
@@ -192,6 +204,11 @@ class MainWindow(QMainWindow):
     def _toggle_status_bar(self) -> None:
         """Show or hide the status bar."""
         self.status_bar.setVisible(not self.status_bar.isVisible())
+
+    def _toggle_info_panel(self) -> None:
+        """Show or hide the Dataset Information panel."""
+        if self._info_panel is not None:
+            self._info_panel.setVisible(not self._info_panel.isVisible())
 
     def _show_about(self) -> None:
         """Display the About dialog."""
