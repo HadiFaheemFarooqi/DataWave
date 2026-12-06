@@ -16,9 +16,12 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QFileDialog,
     QMessageBox,
+    QTableView,
+    QAbstractItemView,
 )
 
 from csv_inspector.core.csv_loader import CSVLoadError, load_csv
+from csv_inspector.core.dataframe_model import DataFrameTableModel
 
 
 class MainWindow(QMainWindow):
@@ -33,6 +36,7 @@ class MainWindow(QMainWindow):
 
         self._dataframe = None
         self._current_file: str | None = None
+        self._table_model: DataFrameTableModel | None = None
 
         self.setWindowTitle("CSV Inspector")
         self.resize(1024, 768)
@@ -91,7 +95,7 @@ class MainWindow(QMainWindow):
         self.addToolBar(self.toolbar)
 
     def _setup_central_workspace(self) -> None:
-        """Create the initially empty central workspace."""
+        """Create the central workspace with placeholder and table view."""
         central_widget = QWidget()
         layout = QVBoxLayout(central_widget)
         layout.setContentsMargins(8, 8, 8, 8)
@@ -102,6 +106,22 @@ class MainWindow(QMainWindow):
             Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter
         )
         layout.addWidget(self.placeholder_label)
+
+        # Table view for displaying the loaded DataFrame.
+        self.table_view = QTableView()
+        self.table_view.setAlternatingRowColors(True)
+        self.table_view.setSelectionMode(
+            QAbstractItemView.SelectionMode.ExtendedSelection
+        )
+        self.table_view.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectItems
+        )
+        self.table_view.setSortingEnabled(False)
+        self.table_view.horizontalHeader().setStretchLastSection(True)
+        self.table_view.verticalHeader().setVisible(True)
+        self.table_view.hide()  # Hidden until a CSV is loaded.
+
+        layout.addWidget(self.table_view)
 
         self.setCentralWidget(central_widget)
 
@@ -146,6 +166,12 @@ class MainWindow(QMainWindow):
                 f"{path.name} ({rows} rows \u00d7 {cols} columns)"
             )
 
+            # Update the table model and show the table view.
+            self._table_model = DataFrameTableModel(df)
+            self.table_view.setModel(self._table_model)
+            self.placeholder_label.hide()
+            self.table_view.show()
+
             self.placeholder_label.setText(
                 f"Loaded: {path.name}\n{rows} rows \u00d7 {cols} columns"
             )
@@ -171,8 +197,8 @@ class MainWindow(QMainWindow):
         """Display the About dialog."""
         QMessageBox.about(
             self,
-            "About CSV Inspector",
-            "CSV Inspector v0.1.0\n\n"
+            "About DataWave",
+            "DataWave v0.1.0\n\n"
             "A lightweight desktop application for inspecting CSV files.\n"
-            "Built with Python and PyQt6.",
+            "Built with Python.",
         )
