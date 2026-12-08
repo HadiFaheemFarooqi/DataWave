@@ -1,8 +1,10 @@
 """Application bootstrap for CSV Inspector."""
 
 import sys
+from pathlib import Path
 
-from PyQt6.QtWidgets import QApplication, QStyleFactory
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QApplication, QStyleFactory
 
 from .window import MainWindow
 
@@ -24,6 +26,9 @@ def create_application(argv: list[str] | None = None) -> QApplication:
     fusion_style = QStyleFactory.create("Fusion")
     if fusion_style is not None:
         app.setStyle(fusion_style)
+
+    icon_path = Path(__file__).resolve().parent.parent / "resources" / "icon.png"
+    app.setWindowIcon(QIcon(str(icon_path)))
 
     return app
 
