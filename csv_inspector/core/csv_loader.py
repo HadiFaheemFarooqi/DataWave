@@ -75,28 +75,14 @@ def detect_delimiter(
     return best_delimiter
 
 
-def _read_header(
-    file_path: str, delimiter: str, encoding: str
-) -> Optional[list[str]]:
-    """Read the header row to check for duplicate column names."""
-    try:
-        with open(file_path, "r", encoding=encoding) as f:
-            header = f.readline()
-            if not header:
-                return None
-            return header.rstrip("\n\r").split(delimiter)
-    except Exception:
-        return None
-
-
 def load_csv(file_path: str) -> pl.DataFrame:
     """Load a CSV file into a Polars DataFrame.
 
     Supports comma, semicolon, and tab delimiters.  Attempts UTF-8 first,
     then falls back to common alternative encodings.  Empty files and
     malformed CSVs produce a :class:`CSVLoadError` with a descriptive
-    message.  Duplicate column names are detected; Polars automatically
-    renames them to unique names, which is the safe handling.
+    message.  Duplicate column names are renamed by Polars to unique
+    names, which is the safe default handling.
 
     Args:
         file_path: Path to the CSV file.
@@ -119,7 +105,6 @@ def load_csv(file_path: str) -> pl.DataFrame:
     delimiter = detect_delimiter(file_path)
 
     last_error: Optional[Exception] = None
-    selected_encoding: Optional[str] = None
 
     for encoding in _ENCODINGS:
         try:
@@ -130,8 +115,7 @@ def load_csv(file_path: str) -> pl.DataFrame:
                 try_parse_dates=False,
                 infer_schema_length=1000,
             )
-            selected_encoding = encoding
-            break
+            return df
         except UnicodeDecodeError as exc:
             last_error = exc
             continue
@@ -141,20 +125,7 @@ def load_csv(file_path: str) -> pl.DataFrame:
             # change with a different encoding, so stop trying.
             break
 
-    if selected_encoding is None:
-        raise CSVLoadError(
-            f"Could not read the file with any supported encoding. "
-            f"Last error: {last_error}"
-        )
-
-    # Detect duplicate column names in the raw header for reporting.
-    original_header = _read_header(file_path, delimiter, selected_encoding)
-    if original_header is not None:
-        seen: set[str] = set()
-        duplicates = [name for name in original_header if name in seen or seen.add(name)]
-        if duplicates:
-            # Polars has already renamed duplicates to unique names.
-            # This is noted here; no UI action is taken at this layer.
-            pass
-
-    return df
+    raise CSVLoadError(
+        f"Could not read the file with any supported encoding. "
+        f"Last error: {last_error}"
+    )

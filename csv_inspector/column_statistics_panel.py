@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDockWidget,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from csv_inspector.core.async_workers import StatisticsWorker
 from csv_inspector.core.column_statistics import ColumnStatistics
 from csv_inspector.core.column_statistics import ColumnStatsResult
 import polars as pl
@@ -47,6 +48,9 @@ class ColumnStatisticsPanel(QDockWidget):
         )
 
         self._statistics_engine = ColumnStatistics()
+
+        # Background thread handle for statistics computation.
+        self._stats_thread: QThread | None = None
 
         content = QWidget()
         layout = QVBoxLayout(content)
@@ -180,6 +184,12 @@ class ColumnStatisticsPanel(QDockWidget):
         """
         self._statistics_engine.set_dataframe(df)
 
+        # Abandon any in-progress statistics computation for the old data.
+        if self._stats_thread is not None and self._stats_thread.isRunning():
+            self._stats_thread.quit()
+            self._stats_thread.wait()
+            self._stats_thread = None
+
         self._combo_box.blockSignals(True)
         self._combo_box.clear()
         self._combo_box.setEnabled(False)
@@ -202,19 +212,55 @@ class ColumnStatisticsPanel(QDockWidget):
             self._on_column_changed(df.columns[0])
 
     def _on_column_changed(self, column_name: str) -> None:
-        """Handle a new column selection from the combo box."""
+        """Handle a new column selection from the combo box.
+
+        Statistics are computed on a background worker thread so the GUI
+        remains responsive for wide or high-cardinality columns.
+        """
+        # Do not start a new computation while one is already running.
+        if self._stats_thread is not None and self._stats_thread.isRunning():
+            return
+
         if not column_name:
             self._clear_stats()
             self._message_label.setText("")
             return
 
-        result = self._statistics_engine.get_stats(column_name)
-        if result is None:
-            self._clear_stats()
-            self._message_label.setText("Unable to compute statistics.")
+        # Check cache first (synchronous, fast path).
+        cached = self._statistics_engine.get_stats(column_name)
+        if cached is not None and column_name in self._statistics_engine._cache:
+            self._display_stats(cached)
             return
 
+        self._message_label.setText("Computing statistics…")
+
+        self._stats_thread = QThread(self)
+        worker = StatisticsWorker(self._statistics_engine, column_name)
+        worker.moveToThread(self._stats_thread)
+
+        self._stats_thread.started.connect(worker.run)
+        worker.finished.connect(self._on_stats_computed)
+        worker.error.connect(self._on_stats_error)
+        worker.finished.connect(self._stats_thread.quit)
+        worker.error.connect(self._stats_thread.quit)
+        self._stats_thread.finished.connect(self._stats_thread.deleteLater)
+        self._stats_thread.finished.connect(self._on_stats_thread_finished)
+
+        self._stats_thread.start()
+
+    def _on_stats_computed(self, result: ColumnStatsResult) -> None:
+        """Slot invoked when background statistics computation completes."""
         self._display_stats(result)
+        self._message_label.setText("")
+
+    def _on_stats_error(self, message: str) -> None:
+        """Slot invoked when background statistics computation fails."""
+        self._clear_stats()
+        self._message_label.setText(f"Unable to compute statistics: {message}")
+
+    def _on_stats_thread_finished(self) -> None:
+        """Clear the stats thread reference after it finishes."""
+        self._stats_thread = None
 
     def _display_stats(self, result: ColumnStatsResult) -> None:
         """Display statistics in the grid."""

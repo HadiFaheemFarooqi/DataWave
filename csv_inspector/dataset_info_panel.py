@@ -150,8 +150,12 @@ class DatasetInfoPanel(QDockWidget):
         self._label_rows.setText(str(rows))
         self._label_columns.setText(str(cols))
 
-        # Total missing values across all columns.
-        total_missing = sum(df[col].null_count() for col in df.columns)
+        # Total missing values across all columns (single Polars pass).
+        null_counts_df = df.null_count()
+        if null_counts_df.width > 0:
+            total_missing = int(sum(null_counts_df.row(0)))
+        else:
+            total_missing = 0
         self._label_missing.setText(str(total_missing))
 
         # Column name / data type table.

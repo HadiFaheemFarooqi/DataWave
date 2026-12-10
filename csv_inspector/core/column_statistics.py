@@ -149,7 +149,11 @@ class ColumnStatistics:
         return result
 
     def _compute_numeric_stats(self, series: pl.Series) -> NumericStats:
-        """Compute statistics for a numeric series."""
+        """Compute statistics for a numeric series.
+
+        Uses a single ``describe()`` pass where possible to avoid
+        multiple scans over the data.
+        """
         stats = NumericStats()
         stats.missing = series.null_count()
 
@@ -157,11 +161,18 @@ class ColumnStatistics:
         if non_null.is_empty():
             return stats
 
-        stats.min = non_null.min()
-        stats.max = non_null.max()
-        stats.mean = non_null.mean()
-        stats.median = non_null.median()
-        stats.std_dev = non_null.std()
+        # Polars' describe() computes min/max/mean/median/std in one pass.
+        desc = non_null.describe()
+        # describe returns rows: count, null_count, mean, std, min, median, max,
+        # q1, q3, with columns [statistic, value].  We index by the
+        # statistic label in column 0.
+        desc_dict = {desc[i, 0]: desc[i, 1] for i in range(desc.height)}
+
+        stats.min = desc_dict.get("min", _NOT_AVAILABLE)
+        stats.max = desc_dict.get("max", _NOT_AVAILABLE)
+        stats.mean = desc_dict.get("mean", _NOT_AVAILABLE)
+        stats.median = desc_dict.get("median", _NOT_AVAILABLE)
+        stats.std_dev = desc_dict.get("std", _NOT_AVAILABLE)
 
         return stats
 
@@ -178,18 +189,20 @@ class ColumnStatistics:
         stats.distinct_non_null = non_null.n_unique()
 
         # Frequency table: value -> count, sorted by count descending.
-        value_counts = non_null.value_counts()
+        value_counts = non_null.value_counts().sort("count", descending=True)
         if value_counts.height > 0:
-            # value_counts returns columns [value, count]; sort by count desc.
-            value_counts = value_counts.sort("count", descending=True)
-            # Build the top-values list (value, count) pairs.
-            stats.top_values = [
-                (value_counts[i, 0], value_counts[i, 1])
-                for i in range(value_counts.height)
-            ]
+            # Convert to lists in one shot instead of row-by-row indexing.
+            val_col = value_counts.columns[0]
+            cnt_col = value_counts.columns[1]
+            values = value_counts[val_col].to_list()
+            counts = value_counts[cnt_col].to_list()
+            # Limit to the top 20 values to keep the UI responsive on
+            # high-cardinality columns.
+            limit = min(20, len(values))
+            stats.top_values = list(zip(values[:limit], counts[:limit]))
             # Most frequent value and its count (first row after sort).
-            stats.most_frequent = stats.top_values[0][0]
-            stats.most_frequent_count = stats.top_values[0][1]
+            stats.most_frequent = values[0]
+            stats.most_frequent_count = counts[0]
 
         stats.unique = stats.distinct_non_null
 
