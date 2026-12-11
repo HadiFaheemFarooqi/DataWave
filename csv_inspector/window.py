@@ -44,6 +44,8 @@ class MainWindow(QMainWindow):
         self._dataframe = None
         self._current_file: str | None = None
         self._table_model: DataFrameTableModel | None = None
+        self._sort_column = -1
+        self._sort_order = Qt.SortOrder.AscendingOrder
         self._info_panel: DatasetInfoPanel | None = None
         self._stats_panel: ColumnStatisticsPanel | None = None
         self._filter_engine = DataFrameFilter()
@@ -146,8 +148,15 @@ class MainWindow(QMainWindow):
         self.table_view.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectItems
         )
+        # Sorting is handled manually via the header's sectionClicked
+        # signal so we can implement a three-state cycle
+        # (unsorted → ascending → descending → unsorted).
         self.table_view.setSortingEnabled(False)
         self.table_view.horizontalHeader().setStretchLastSection(True)
+        self.table_view.horizontalHeader().setSectionsClickable(True)
+        self.table_view.horizontalHeader().sectionClicked.connect(
+            self._on_header_section_clicked
+        )
         self.table_view.verticalHeader().setVisible(True)
         self.table_view.hide()  # Hidden until a CSV is loaded.
 
@@ -306,6 +315,11 @@ class MainWindow(QMainWindow):
         self.placeholder_label.hide()
         self.table_view.show()
 
+        # Reset sort state for the newly loaded dataset.
+        self._sort_column = -1
+        self._sort_order = Qt.SortOrder.AscendingOrder
+        self.table_view.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
+
         # Update the dataset information panel.
         self._info_panel.set_dataset(df, file_path)
 
@@ -424,6 +438,45 @@ class MainWindow(QMainWindow):
             )
         else:
             self._filter_count_label.setText("")
+
+    def _on_header_section_clicked(self, column: int) -> None:
+        """Handle column header clicks to cycle sort order.
+
+        Implements a three-state cycle:
+          unsorted → ascending → descending → unsorted
+
+        Clicking a different column always starts with ascending order.
+        """
+        if self._table_model is None:
+            return
+
+        if column == self._sort_column:
+            # Same column: cycle ascending → descending → unsorted
+            if self._sort_order == Qt.SortOrder.AscendingOrder:
+                new_order = Qt.SortOrder.DescendingOrder
+            elif self._sort_order == Qt.SortOrder.DescendingOrder:
+                # Clear sort (return to natural order)
+                self._sort_column = -1
+                self._sort_order = Qt.SortOrder.AscendingOrder
+                self._table_model.natural_order()
+                self.table_view.horizontalHeader().setSortIndicator(
+                    -1, Qt.SortOrder.AscendingOrder
+                )
+                self.status_bar.showMessage("Sort cleared")
+                return
+            else:
+                new_order = Qt.SortOrder.AscendingOrder
+        else:
+            # Different column: start with ascending order
+            self._sort_column = column
+            new_order = Qt.SortOrder.AscendingOrder
+
+        self._sort_order = new_order
+        self._table_model.sort(column, new_order)
+        self.table_view.horizontalHeader().setSortIndicator(column, new_order)
+
+        direction = "ascending" if new_order == Qt.SortOrder.AscendingOrder else "descending"
+        self.status_bar.showMessage(f"Sorted by column {column} ({direction})")
 
     def _toggle_toolbar(self) -> None:
         """Show or hide the main toolbar."""

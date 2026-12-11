@@ -40,6 +40,8 @@ class DataFrameTableModel(QAbstractTableModel):
     def __init__(self, dataframe: pl.DataFrame | None = None) -> None:
         super().__init__()
         self._dataframe = dataframe
+        # _row_order maps display row -> source row.  None means natural order.
+        self._row_order: list[int] | None = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -49,6 +51,7 @@ class DataFrameTableModel(QAbstractTableModel):
         """Replace the backing DataFrame and reset the attached view."""
         self.beginResetModel()
         self._dataframe = dataframe
+        self._row_order = None
         self.endResetModel()
 
     def dataframe(self) -> pl.DataFrame | None:
@@ -81,9 +84,12 @@ class DataFrameTableModel(QAbstractTableModel):
         if column < 0 or column >= self._dataframe.width:
             return None
 
+        # Resolve the source row via the row-order mapping (if sorting).
+        source_row = row if self._row_order is None else self._row_order[row]
+
         # --- Display role -------------------------------------------------
         if role == Qt.ItemDataRole.DisplayRole:
-            value = self._dataframe[row, column]
+            value = self._dataframe[source_row, column]
             if value is None:
                 return self.NULL_DISPLAY
             return str(value)
@@ -135,3 +141,72 @@ class DataFrameTableModel(QAbstractTableModel):
         if not index.isValid():
             return Qt.ItemFlag.NoItemFlags
         return Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled
+
+    # ------------------------------------------------------------------
+    # Sorting
+    # ------------------------------------------------------------------
+
+    def sort(self, column: int, order: Qt.SortOrder) -> None:
+        """Sort the model by ``column`` in the given ``order``.
+
+        Reorders the internal row-order mapping without modifying the
+        underlying Polars DataFrame.  Missing values (``None``) sort
+        last.  Numerical columns are sorted numerically rather than
+        lexicographically.
+        """
+        if self._dataframe is None:
+            return
+
+        col_name = self._dataframe.columns[column]
+        dtype = self._dataframe.schema[col_name]
+
+        rows = list(range(self._dataframe.height))
+
+        if dtype in self._NUMERIC_TYPES:
+            def sort_key(r):
+                v = self._dataframe[r, column]
+                if v is None:
+                    return (1, 0.0)  # NULLs sort last
+                return (0, float(v))
+        elif dtype == pl.Boolean:
+            def sort_key(r):
+                v = self._dataframe[r, column]
+                if v is None:
+                    return (1, False)
+                return (0, bool(v))
+        elif dtype in (pl.Date, pl.Datetime):
+            def sort_key(r):
+                v = self._dataframe[r, column]
+                if v is None:
+                    return (1, "")
+                return (0, str(v))
+        else:
+            def sort_key(r):
+                v = self._dataframe[r, column]
+                if v is None:
+                    return (1, "")
+                return (0, str(v))
+
+        reverse = order == Qt.SortOrder.DescendingOrder
+        # Sort ascending first (NULLs sort last via sort_key)
+        rows.sort(key=sort_key)
+        if reverse:
+            # Reverse only the non-NULL portion, keeping NULLs at the end.
+            null_start = len(rows)
+            for i, r in enumerate(rows):
+                if self._dataframe[r, column] is None:
+                    null_start = i
+                    break
+            rows = list(reversed(rows[:null_start])) + rows[null_start:]
+
+        self.layoutAboutToBeChanged.emit()
+        self._row_order = rows
+        self.layoutChanged.emit()
+
+    def natural_order(self) -> None:
+        """Restore the natural (unsorted) row order."""
+        if self._row_order is None:
+            return
+        self.layoutAboutToBeChanged.emit()
+        self._row_order = None
+        self.layoutChanged.emit()
