@@ -19,9 +19,9 @@ def create_application(argv: list[str] | None = None) -> QApplication:
         argv = sys.argv
 
     app = QApplication(argv)
-    app.setApplicationName("CSV Inspector")
-    app.setApplicationDisplayName("CSV Inspector")
-    app.setOrganizationName("CSV Inspector")
+    app.setApplicationName("DataWave")
+    app.setApplicationDisplayName("DataWave")
+    app.setOrganizationName("DataWave")
 
     fusion_style = QStyleFactory.create("Fusion")
     if fusion_style is not None:
