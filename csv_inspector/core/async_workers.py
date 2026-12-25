@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Signal
 from csv_inspector.core.column_statistics import ColumnStatistics
 from csv_inspector.core.column_statistics import ColumnStatsResult
 from csv_inspector.core.csv_loader import CSVLoadError, load_csv
+from csv_inspector.core.data_quality import compute_dataset_quality
 
 
 class CSVLoadWorker(QObject):

@@ -28,6 +28,7 @@ from csv_inspector.core.async_workers import CSVLoadWorker
 from csv_inspector.core.dataframe_model import DataFrameTableModel
 from csv_inspector.core.filtering import DataFrameFilter
 from csv_inspector.column_statistics_panel import ColumnStatisticsPanel
+from csv_inspector.data_quality_panel import DataQualityPanel
 from csv_inspector.dataset_info_panel import DatasetInfoPanel
 
 
@@ -48,6 +49,7 @@ class MainWindow(QMainWindow):
         self._sort_order = Qt.SortOrder.AscendingOrder
         self._info_panel: DatasetInfoPanel | None = None
         self._stats_panel: ColumnStatisticsPanel | None = None
+        self._quality_panel: DataQualityPanel | None = None
         self._filter_engine = DataFrameFilter()
         self._filter_panel: QFrame | None = None
         self._filter_column_combo: QComboBox | None = None
@@ -71,6 +73,7 @@ class MainWindow(QMainWindow):
         self._setup_status_bar()
         self._setup_info_panel()
         self._setup_statistics_panel()
+        self._setup_data_quality_panel()
 
     # ------------------------------------------------------------------
     # UI construction
@@ -105,6 +108,7 @@ class MainWindow(QMainWindow):
         view_menu.addAction("&Status Bar", self._toggle_status_bar)
         view_menu.addAction("&Dataset Information", self._toggle_info_panel)
         view_menu.addAction("&Column Statistics", self._toggle_statistics_panel)
+        view_menu.addAction("&Data Quality", self._toggle_data_quality_panel)
 
         # Help menu
         help_menu = menu_bar.addMenu("&Help")
@@ -251,6 +255,11 @@ class MainWindow(QMainWindow):
         self._stats_panel = ColumnStatisticsPanel(self)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._stats_panel)
 
+    def _setup_data_quality_panel(self) -> None:
+        """Create and dock the Data Quality panel."""
+        self._quality_panel = DataQualityPanel(self)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._quality_panel)
+
     # ------------------------------------------------------------------
     # Event handlers
     # ------------------------------------------------------------------
@@ -322,6 +331,10 @@ class MainWindow(QMainWindow):
 
         # Update the dataset information panel.
         self._info_panel.set_dataset(df, file_path)
+
+        # Update the data quality panel.
+        if self._quality_panel is not None:
+            self._quality_panel.set_dataset(df, file_path)
 
         # Update the column statistics panel.
         self._stats_panel.set_dataset(df)
@@ -495,6 +508,11 @@ class MainWindow(QMainWindow):
         """Show or hide the Column Statistics panel."""
         if self._stats_panel is not None:
             self._stats_panel.setVisible(not self._stats_panel.isVisible())
+
+    def _toggle_data_quality_panel(self) -> None:
+        """Show or hide the Data Quality panel."""
+        if self._quality_panel is not None:
+            self._quality_panel.setVisible(not self._quality_panel.isVisible())
 
     def _show_about(self) -> None:
         """Display the About dialog."""
