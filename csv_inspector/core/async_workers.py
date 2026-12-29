@@ -11,7 +11,7 @@ from PySide6.QtCore import QObject, Signal
 from csv_inspector.core.column_statistics import ColumnStatistics
 from csv_inspector.core.column_statistics import ColumnStatsResult
 from csv_inspector.core.csv_loader import CSVLoadError, load_csv
-from csv_inspector.core.data_quality import compute_dataset_quality
+from csv_inspector.core.data_quality import DataQualityAnalyzer
 
 
 class CSVLoadWorker(QObject):
@@ -56,3 +56,34 @@ class StatisticsWorker(QObject):
             self.error.emit(str(exc))
             return
         self.finished.emit(result)
+
+
+class DataQualityWorker(QObject):
+    """Worker that computes dataset quality metrics on a background thread.
+
+    Each request carries a generation number so the GUI can ignore
+    results that belong to a dataset which has since been replaced.
+    """
+
+    finished = Signal(object, int)  # (DatasetQualityResult, generation)
+    error = Signal(str, int)  # (message, generation)
+
+    def __init__(
+        self,
+        analyzer: DataQualityAnalyzer,
+        generation: int = 0,
+        force: bool = False,
+    ) -> None:
+        super().__init__()
+        self._analyzer = analyzer
+        self._generation = generation
+        self._force = force
+
+    def run(self) -> None:
+        """Analyze the current dataset and emit the result."""
+        try:
+            result = self._analyzer.analyze(force=self._force)
+        except Exception as exc:  # pragma: no cover - defensive
+            self.error.emit(str(exc), self._generation)
+            return
+        self.finished.emit(result, self._generation)

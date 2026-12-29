@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt
+from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import (
     QMainWindow,
     QWidget,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QTableView,
     QAbstractItemView,
+    QStackedWidget,
 )
 
 from csv_inspector.core.async_workers import CSVLoadWorker
@@ -64,7 +66,7 @@ class MainWindow(QMainWindow):
         self._load_worker: CSVLoadWorker | None = None
         self._stats_thread: QThread | None = None
 
-        self.setWindowTitle("CSV Inspector")
+        self.setWindowTitle("DataWave")
         self.resize(1024, 768)
 
         self._setup_menu_bar()
@@ -104,18 +106,41 @@ class MainWindow(QMainWindow):
 
         # View menu
         view_menu = menu_bar.addMenu("&View")
+
+        # Primary navigation between the dataset viewer and the Data
+        # Quality dashboard.  The actions live in an exclusive group so
+        # the checked state always reflects the visible page.
+        view_group = QActionGroup(self)
+        view_group.setExclusive(True)
+
+        self._viewer_action = view_menu.addAction("Data &Viewer")
+        self._viewer_action.setCheckable(True)
+        self._viewer_action.setShortcut("Ctrl+1")
+        self._viewer_action.setToolTip("Show the dataset table view")
+        self._viewer_action.triggered.connect(self.show_data_viewer)
+        view_group.addAction(self._viewer_action)
+
+        self._quality_action = view_menu.addAction("Data &Quality")
+        self._quality_action.setCheckable(True)
+        self._quality_action.setShortcut("Ctrl+2")
+        self._quality_action.setToolTip("Show the Data Quality dashboard")
+        self._quality_action.triggered.connect(self.show_data_quality)
+        view_group.addAction(self._quality_action)
+        self._viewer_action.setChecked(True)
+
+        view_menu.addSeparator()
         view_menu.addAction("&Toolbar", self._toggle_toolbar)
         view_menu.addAction("&Status Bar", self._toggle_status_bar)
+        view_menu.addSeparator()
         view_menu.addAction("&Dataset Information", self._toggle_info_panel)
         view_menu.addAction("&Column Statistics", self._toggle_statistics_panel)
-        view_menu.addAction("&Data Quality", self._toggle_data_quality_panel)
 
         # Help menu
         help_menu = menu_bar.addMenu("&Help")
         help_menu.addAction("&About", self._show_about)
 
     def _setup_toolbar(self) -> None:
-        """Create the main toolbar with an Open CSV button."""
+        """Create the main toolbar with Open CSV and view navigation."""
         self.toolbar = QToolBar("Main Toolbar")
         self.toolbar.setMovable(False)
         self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -124,13 +149,23 @@ class MainWindow(QMainWindow):
         open_button.clicked.connect(self._on_open_csv)
         self.toolbar.addWidget(open_button)
 
+        self.toolbar.addSeparator()
+        self.toolbar.addAction(self._viewer_action)
+        self.toolbar.addAction(self._quality_action)
+
         self.addToolBar(self.toolbar)
 
     def _setup_central_workspace(self) -> None:
-        """Create the central workspace with placeholder, filter panel,
-        and table view."""
-        central_widget = QWidget()
-        self._central_layout = QVBoxLayout(central_widget)
+        """Create the stacked central workspace.
+
+        Page 0 is the existing dataset viewer (placeholder, filter panel
+        and table view).  Page 1 is the Data Quality dashboard, added by
+        :meth:`_setup_data_quality_panel`.
+        """
+        self._central_stack = QStackedWidget()
+
+        viewer_widget = QWidget()
+        self._central_layout = QVBoxLayout(viewer_widget)
         self._central_layout.setContentsMargins(8, 8, 8, 8)
         self._central_layout.setSpacing(4)
 
@@ -166,7 +201,18 @@ class MainWindow(QMainWindow):
 
         self._central_layout.addWidget(self.table_view)
 
-        self.setCentralWidget(central_widget)
+        self._central_stack.addWidget(viewer_widget)
+        self.setCentralWidget(self._central_stack)
+
+    def show_data_viewer(self, checked: bool = False) -> None:
+        """Switch the central workspace to the dataset viewer."""
+        self._central_stack.setCurrentIndex(0)
+        self._viewer_action.setChecked(True)
+
+    def show_data_quality(self, checked: bool = False) -> None:
+        """Switch the central workspace to the Data Quality dashboard."""
+        self._central_stack.setCurrentIndex(1)
+        self._quality_action.setChecked(True)
 
     def _setup_filter_panel(self) -> None:
         """Create the compact filter panel above the table view.
@@ -256,9 +302,9 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._stats_panel)
 
     def _setup_data_quality_panel(self) -> None:
-        """Create and dock the Data Quality panel."""
+        """Create the Data Quality dashboard as a central workspace page."""
         self._quality_panel = DataQualityPanel(self)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._quality_panel)
+        self._central_stack.addWidget(self._quality_panel)
 
     # ------------------------------------------------------------------
     # Event handlers
@@ -311,7 +357,7 @@ class MainWindow(QMainWindow):
         self._current_file = file_path
 
         path = Path(file_path)
-        self.setWindowTitle(f"{path.name} - CSV Inspector")
+        self.setWindowTitle(f"{path.name} - DataWave")
 
         rows, cols = df.shape
         self.status_bar.showMessage(
@@ -509,17 +555,19 @@ class MainWindow(QMainWindow):
         if self._stats_panel is not None:
             self._stats_panel.setVisible(not self._stats_panel.isVisible())
 
-    def _toggle_data_quality_panel(self) -> None:
-        """Show or hide the Data Quality panel."""
-        if self._quality_panel is not None:
-            self._quality_panel.setVisible(not self._quality_panel.isVisible())
-
     def _show_about(self) -> None:
         """Display the About dialog."""
         QMessageBox.about(
             self,
             "About DataWave",
-            "DataWave v0.1.0\n\n"
-            "A lightweight desktop application for inspecting CSV files.\n"
-            "Built with Python.",
+            "DataWave v0.2.0\n\n"
+            "A lightweight desktop application for inspecting CSV files, "
+            "with data quality analysis.\n"
+            "Built with Python, PySide6 and Polars.",
         )
+
+    def closeEvent(self, event) -> None:
+        """Stop any running data quality worker before closing."""
+        if self._quality_panel is not None:
+            self._quality_panel.shutdown()
+        super().closeEvent(event)
