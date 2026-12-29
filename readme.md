@@ -235,6 +235,11 @@ tests/
 resources/
   icon.png             Application icon
 ```
+## Download
+
+**[Download DataWave for Windows](https://github.com/HadiFaheemFarooqi/DataWave/releases/latest)**
+
+Download the latest release, extract the ZIP archive, and run `DataWave.exe`. No Python installation is required.
 
 ## License
 
